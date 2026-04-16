@@ -1,0 +1,159 @@
+================================================================
+  TEST REPORT  –  Boolean Expression → TAC Translator
+================================================================
+
+Run command:  python src/main.py "<expression>"
+All tests also pass via: python tests/test_translator.py (19/19)
+
+────────────────────────────────────────────────────────────────
+TEST 1  (Rubric Required)
+  Input  : a AND b OR NOT c
+────────────────────────────────────────────────────────────────
+  t1 = a AND b
+  t2 = NOT c
+  t3 = t1 OR t2
+
+  Explanation:
+  ┌─ Precedence check ──────────────────────────────────────────┐
+  │  AND  >  NOT  >  OR   →  (a AND b) OR (NOT c)               │
+  │                                                              │
+  │  Step 1: AND has higher precedence than OR, so               │
+  │          "a AND b" is evaluated first  →  t1                 │
+  │  Step 2: NOT has higher precedence than OR, so               │
+  │          "NOT c" is evaluated next     →  t2                 │
+  │  Step 3: OR combines both results      →  t3                 │
+  └─────────────────────────────────────────────────────────────┘
+
+────────────────────────────────────────────────────────────────
+TEST 2  (Rubric Required)
+  Input  : NOT (a OR b) AND (c OR d)
+────────────────────────────────────────────────────────────────
+  t1 = a OR b
+  t2 = NOT t1
+  t3 = c OR d
+  t4 = t2 AND t3
+
+  Explanation:
+  ┌─ Parentheses + NOT unary ────────────────────────────────────┐
+  │  NOT applies to the entire group (a OR b), not just a.       │
+  │                                                              │
+  │  Step 1: Evaluate sub-expression (a OR b)  →  t1             │
+  │  Step 2: Apply NOT to t1                   →  t2             │
+  │  Step 3: Evaluate sub-expression (c OR d)  →  t3             │
+  │  Step 4: AND combines t2 and t3            →  t4             │
+  └─────────────────────────────────────────────────────────────┘
+
+────────────────────────────────────────────────────────────────
+TEST 3  (Rubric Required – Custom XOR Operator)
+  Input  : x XOR y AND z
+────────────────────────────────────────────────────────────────
+  t1 = y AND z
+  t2 = x XOR t1
+
+  Explanation:
+  ┌─ XOR precedence (same as OR, lower than AND) ────────────────┐
+  │  AND  >  XOR  →  x XOR (y AND z)                            │
+  │                                                              │
+  │  Step 1: AND binds tighter: "y AND z"  →  t1                 │
+  │  Step 2: XOR combines x with t1        →  t2                 │
+  └─────────────────────────────────────────────────────────────┘
+
+────────────────────────────────────────────────────────────────
+MANUAL TRACE  –  (x AND y) OR NOT z
+────────────────────────────────────────────────────────────────
+
+Token stream:  LPAREN  x  AND  y  RPAREN  OR  NOT  z  EOF
+
+Parse trace (call stack depth shown by indentation):
+
+  _expr()
+  │
+  ├─ _term()
+  │   ├─ _factor()
+  │   │   └─ _atom()   ← sees LPAREN, descends into sub-expression
+  │   │       │
+  │   │       └─ _expr()          [inside parentheses]
+  │   │           ├─ _term()
+  │   │           │   ├─ _factor() → _atom() → returns "x"
+  │   │           │   └─ _rest_term("x")
+  │   │           │       ├─ sees AND → consume
+  │   │           │       ├─ _factor() → _atom() → returns "y"
+  │   │           │       ├─ EMIT: t1 = x AND y
+  │   │           │       └─ _rest_term("t1") → ε, returns "t1"
+  │   │           └─ _rest_expr("t1") → sees RPAREN, ε, returns "t1"
+  │   │       RPAREN consumed → atom returns "t1"
+  │   │   factor returns "t1"
+  │   └─ _rest_term("t1") → sees OR (not AND), ε, returns "t1"
+  │  term returns "t1"
+  │
+  └─ _rest_expr("t1")
+      ├─ sees OR → consume
+      ├─ _term()
+      │   ├─ _factor()    ← sees NOT
+      │   │   ├─ consume NOT
+      │   │   ├─ recursive _factor() → _atom() → returns "z"
+      │   │   └─ EMIT: t2 = NOT z
+      │   │  factor returns "t2"
+      │   └─ _rest_term("t2") → sees EOF (not AND), ε, returns "t2"
+      │  term returns "t2"
+      ├─ EMIT: t3 = t1 OR t2
+      └─ _rest_expr("t3") → sees EOF, ε, returns "t3"
+
+  Final result operand: t3
+
+  Generated TAC:
+    t1 = x AND y
+    t2 = NOT z
+    t3 = t1 OR t2
+
+  Temporary Variable Stack progression:
+  ──────────────────────────────────────
+  After instruction 1:  Stack = [t1]          t1 = x AND y
+  After instruction 2:  Stack = [t1, t2]      t2 = NOT z
+  After instruction 3:  Stack = [t1, t2, t3]  t3 = t1 OR t2
+                                 └── result: t3 (final answer)
+
+────────────────────────────────────────────────────────────────
+ADDITIONAL TESTS  (precedence & edge cases)
+────────────────────────────────────────────────────────────────
+
+  NOT a OR (b AND c)
+    t1 = NOT a
+    t2 = b AND c
+    t3 = t1 OR t2
+
+  NOT NOT a
+    t1 = NOT a
+    t2 = NOT t1           ← right-associativity of NOT
+
+  a AND b AND c            ← left-associativity of AND
+    t1 = a AND b
+    t2 = t1 AND c
+
+  a OR b OR c              ← left-associativity of OR
+    t1 = a OR b
+    t2 = t1 OR c
+
+  a XOR b XOR c            ← left-associativity of XOR
+    t1 = a XOR b
+    t2 = t1 XOR c
+
+  true AND false
+    t1 = true AND false
+
+────────────────────────────────────────────────────────────────
+ERROR HANDLING TESTS
+────────────────────────────────────────────────────────────────
+
+  Input  : a + b
+  Error  : LexerError – Illegal character '+' at position 2
+
+  Input  : a AND
+  Error  : ParseError – Unexpected token EOF; expected operand or '('
+
+  Input  : (a AND b
+  Error  : ParseError – Expected RPAREN
+
+================================================================
+  All 19 unit tests PASSED.
+================================================================

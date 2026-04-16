@@ -1,0 +1,128 @@
+===========================================================
+  FORMAL GRAMMAR FOR BOOLEAN EXPRESSION → TAC TRANSLATOR
+===========================================================
+
+1. ALPHABET (Terminal Symbols)
+───────────────────────────────
+  Operators  : AND  OR  NOT  XOR
+  Literals   : true  false
+  Identifiers: any sequence matching [a-zA-Z_][a-zA-Z0-9_]*
+               that is NOT one of the keywords above.
+  Punctuation: (  )
+
+2. CONTEXT-FREE GRAMMAR  (EBNF with explicit precedence)
+─────────────────────────────────────────────────────────
+The grammar is written in a form ready for a top-down
+(recursive-descent) parser with no left-recursion.
+
+  expr       →  term  rest_expr
+  rest_expr  →  OR   term  rest_expr
+              | XOR  term  rest_expr
+              | ε
+
+  term       →  factor  rest_term
+  rest_term  →  AND  factor  rest_term
+              | ε
+
+  factor     →  NOT  factor
+              | atom
+
+  atom       →  IDENTIFIER
+              | true
+              | false
+              | LPAREN  expr  RPAREN
+
+3. OPERATOR PRECEDENCE  (highest → lowest)
+───────────────────────────────────────────
+  Level  Operator  Associativity  Encoding in grammar
+  ─────  ────────  ─────────────  ─────────────────────────────────────
+    1    NOT       Right          factor → NOT factor  (recursion)
+    2    AND       Left           term   → factor rest_term  (iteration)
+    3    OR        Left           expr   → term  rest_expr  (iteration)
+    3    XOR       Left           (same non-terminal as OR, equal level)
+
+  XOR has the same precedence as OR.  Both are handled inside
+  rest_expr, so a mixed OR/XOR chain is left-associative.
+
+4. SYNTAX-DIRECTED TRANSLATION (SDT) SCHEME
+─────────────────────────────────────────────
+Each grammar rule is annotated with semantic actions { }.
+"new_temp()"   allocates the next temporary  t1, t2, t3, …
+"emit(…)"      appends a TAC instruction to the output list.
+
+  -- EXPR --
+  expr → term  { left = term.place }
+         rest_expr(left)
+         { expr.place = rest_expr.place }
+
+  rest_expr(left) →
+      OR  term  { t = new_temp(); emit(t = left OR term.place); }
+                rest_expr(t)
+                { rest_expr.place = rest_expr_inner.place }
+    | XOR term  { t = new_temp(); emit(t = left XOR term.place); }
+                rest_expr(t)
+                { rest_expr.place = rest_expr_inner.place }
+    | ε         { rest_expr.place = left }
+
+  -- TERM --
+  term → factor  { left = factor.place }
+         rest_term(left)
+         { term.place = rest_term.place }
+
+  rest_term(left) →
+      AND  factor  { t = new_temp(); emit(t = left AND factor.place); }
+                   rest_term(t)
+                   { rest_term.place = rest_term_inner.place }
+    | ε             { rest_term.place = left }
+
+  -- FACTOR --
+  factor → NOT factor  { t = new_temp(); emit(t = NOT factor.place);
+                         factor_outer.place = t }
+         | atom        { factor.place = atom.place }
+
+  -- ATOM --
+  atom → IDENTIFIER  { atom.place = lexeme }
+       | true         { atom.place = "true" }
+       | false        { atom.place = "false" }
+       | ( expr )     { atom.place = expr.place }
+
+5. TAC INSTRUCTION FORMATS
+────────────────────────────
+  Binary :  ti = arg1  OP  arg2     (OP ∈ {AND, OR, XOR})
+  Unary  :  ti = NOT   arg1
+
+  Operands are either:  a temporary (t1…tN)
+                     or an identifier / literal (leaf nodes).
+
+6. EXAMPLE DERIVATION  –  NOT a OR (b AND c)
+─────────────────────────────────────────────
+  expr
+   └─ term                         → factor → NOT factor → atom(a)
+   │                                         emit: t1 = NOT a
+   │  rest_expr(t1)
+   │   └─ OR
+   │      term                     → factor → atom(b)
+   │      │  rest_term(b)
+   │      │   └─ AND factor → atom(c)
+   │      │                       emit: t2 = b AND c
+   │      │      rest_term(t2) → ε
+   │      rest_expr(t3)            emit: t3 = t1 OR t2
+   │       └─ ε
+  result: t3
+
+  Output TAC:
+    t1 = NOT a
+    t2 = b AND c
+    t3 = t1 OR t2
+
+7. WHY THE GRAMMAR IS UNAMBIGUOUS
+───────────────────────────────────
+  • Each precedence level is encoded in a separate non-terminal.
+    The parser can never confuse AND and OR because they are
+    matched in different functions.
+  • Left-recursion has been removed and replaced with an iterative
+    "rest_X" helper, guaranteeing left-associativity without ambiguity.
+  • NOT uses right-recursion in factor, giving right-associativity
+    at no cost (factor → NOT factor).
+  • XOR is placed at the same non-terminal level as OR, making them
+    equal in precedence and both left-associative.
